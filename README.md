@@ -6,7 +6,7 @@ The UI is in Vietnamese. Screenshots are below.
 
 ```
 spec.yml    OpenAPI contract shared by both sides. The frontend generates its types from it.
-backend/    Go: one file per feature (checkout.go, orders.go, products.go, ...). The orders table is created and migrated on start.
+backend/    Go: cmd/server (entry point) and internal/{config, model, repository, gateway, service, handler}. The orders table is created and migrated on start.
 frontend/   React + Vite: talks to the API through openapi-fetch (types in src/api/schema.d.ts).
 docs/       Design spec, implementation plan and screenshots.
 ```
@@ -54,7 +54,7 @@ Copy `backend/.env.example` to `backend/.env` and fill in:
 
 ```bash
 # 1. Backend
-cd backend && go run .
+cd backend && go run ./cmd/server
 
 # 2. Forward Stripe webhooks to your machine
 stripe listen --events checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,charge.refunded \
@@ -66,6 +66,20 @@ cd frontend && npm install && npm run dev
 ```
 
 Test card: `4242 4242 4242 4242` with any future expiry date and any CVC. Declined card: `4000 0000 0000 0002`. More cards are listed in the [Stripe testing docs](https://docs.stripe.com/testing).
+
+## Backend layout
+
+| Package | Responsibility |
+|---|---|
+| `cmd/server` | Loads config, opens the database, wires repository → services → handler, starts the HTTP server |
+| `internal/config` | Reads environment variables (and `backend/.env`) |
+| `internal/model` | Domain types, request validation, error types; imports no other internal package |
+| `internal/repository` | Postgres: schema migration and `OrderRepository` |
+| `internal/gateway` | `StripeGateway`: wraps stripe-go, returns model types, turns Stripe errors into `ExternalError` |
+| `internal/service` | Business rules (checkout, refunds, webhooks, catalog, billing). Depends only on the `OrderStore` and `PaymentGateway` interfaces, so it is tested with fakes |
+| `internal/handler` | HTTP routes, JSON decoding, and the single place where errors become status codes (400 / 404 / 502 / 500) |
+
+Dependencies point inwards: `handler → service → model`, with `repository` and `gateway` implementing the service interfaces.
 
 ## How a payment flows
 
@@ -101,9 +115,9 @@ The full contract is in [`spec.yml`](spec.yml).
 
 ## Changing the API
 
-Edit `spec.yml`, then the matching handler in `backend/`, then run `npm run gen:api` (or restart `npm run dev`). TypeScript will point out every place in the frontend that has to change.
+Edit `spec.yml`, then the model, service and handler in `backend/internal/`, then run `npm run gen:api` (or restart `npm run dev`). TypeScript will point out every place in the frontend that has to change.
 
 ```bash
-cd backend && go test ./...      # input validation and Stripe → API mapping
+cd backend && go test ./...      # model validation, Stripe mapping and webhooks, services with fakes, handler error mapping
 cd frontend && npm run build     # type-checks against spec.yml
 ```
