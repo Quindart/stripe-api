@@ -1,0 +1,440 @@
+openapi: 3.0.3
+info:
+  title: Stripe Checkout Sandbox API
+  version: 2.0.0
+  description: API để test Stripe ở test mode (VND). Khách hàng, sản phẩm, subscription, mã giảm giá và số dư đọc thẳng từ Stripe. Đơn hàng lưu ở Supabase.
+servers:
+  - url: http://localhost:8080
+paths:
+  /api/customers:
+    get:
+      operationId: listCustomers
+      summary: 50 khách hàng gần nhất trên Stripe
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Customer' }
+        '502': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createCustomer
+      summary: Tạo khách hàng trên Stripe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerCreate' }
+      responses:
+        '201':
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Customer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/products:
+    get:
+      operationId: listProducts
+      summary: Sản phẩm đang bán (active, có giá mặc định)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Product' }
+        '502': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createProduct
+      summary: Tạo sản phẩm kèm giá VND (một lần hoặc định kỳ)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductCreate' }
+      responses:
+        '201':
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Product' }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/products/{id}:
+    delete:
+      operationId: archiveProduct
+      summary: Ẩn sản phẩm (active=false). Stripe không cho xoá sản phẩm đã có giá.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Đã ẩn }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/checkout:
+    post:
+      operationId: createCheckout
+      summary: Tạo đơn hàng và Stripe Checkout Session
+      description: Gửi `product_id` (sản phẩm định kỳ thì dùng mode subscription) hoặc `amount` (thanh toán một lần với số tiền tự nhập). Luôn cho nhập mã giảm giá.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckoutRequest' }
+      responses:
+        '200':
+          description: Tạo thành công, chuyển người dùng sang `url`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CheckoutResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/orders:
+    get:
+      operationId: listOrders
+      summary: 50 đơn hàng gần nhất
+      parameters:
+        - { name: customer_id, in: query, required: false, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Order' }
+  /api/orders/{id}:
+    get:
+      operationId: getOrder
+      summary: Xem một đơn hàng
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/orders/{id}/payment:
+    get:
+      operationId: getOrderPayment
+      summary: Chi tiết thanh toán trên Stripe (thẻ, biên lai, hoàn tiền). Chỉ có với đơn mode payment đã trả.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaymentDetail' }
+        '404': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/orders/{id}/refund:
+    post:
+      operationId: refundOrder
+      summary: Hoàn tiền (không gửi amount thì hoàn phần còn lại). Chỉ cho đơn mode payment đang paid.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RefundRequest' }
+      responses:
+        '200':
+          description: Đơn hàng sau khi hoàn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Order' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/subscriptions:
+    get:
+      operationId: listSubscriptions
+      summary: Subscription của một khách (mọi trạng thái)
+      parameters:
+        - { name: customer_id, in: query, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Subscription' }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/subscriptions/{id}/cancel:
+    post:
+      operationId: cancelSubscription
+      summary: Huỷ ở cuối kỳ (cancel_at_period_end=true)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Subscription' }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/billing-portal:
+    post:
+      operationId: createBillingPortal
+      summary: Tạo phiên Stripe Billing Portal cho khách
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PortalRequest' }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UrlResponse' }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/coupons:
+    get:
+      operationId: listCoupons
+      summary: Mã giảm giá (promotion code) đang active
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Coupon' }
+        '502': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createCoupon
+      summary: Tạo coupon và promotion code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CouponCreate' }
+      responses:
+        '201':
+          description: Đã tạo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Coupon' }
+        '400': { $ref: '#/components/responses/Error' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/balance:
+    get:
+      operationId: getBalance
+      summary: Số dư tài khoản Stripe và 20 giao dịch gần nhất
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Balance' }
+        '502': { $ref: '#/components/responses/Error' }
+  /api/webhook:
+    post:
+      operationId: stripeWebhook
+      summary: Nhận webhook từ Stripe (chỉ Stripe gọi, frontend không dùng)
+      responses:
+        '200': { description: Đã nhận }
+        '400': { description: Chữ ký hoặc payload không hợp lệ }
+components:
+  responses:
+    Error:
+      description: Lỗi
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Customer:
+      type: object
+      required: [id, name, email, created]
+      properties:
+        id: { type: string, example: cus_123 }
+        name: { type: string }
+        email: { type: string, description: Có thể rỗng với khách tạo ngoài app }
+        created: { type: string, format: date-time }
+    CustomerCreate:
+      type: object
+      required: [email]
+      properties:
+        name: { type: string, maxLength: 100 }
+        email: { type: string, format: email }
+    Interval:
+      type: string
+      enum: [day, week, month, year]
+    Product:
+      type: object
+      required: [id, name, description, price_id, amount, currency, interval]
+      properties:
+        id: { type: string, example: prod_123 }
+        name: { type: string }
+        description: { type: string }
+        price_id: { type: string }
+        amount: { type: integer, format: int64, description: Đơn vị nhỏ nhất của currency (VND là đồng) }
+        currency: { type: string, example: vnd }
+        interval:
+          allOf: [{ $ref: '#/components/schemas/Interval' }]
+          nullable: true
+          description: null là sản phẩm một lần
+    ProductCreate:
+      type: object
+      required: [name, amount]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        amount: { type: integer, format: int64, minimum: 1, maximum: 99999999 }
+        interval:
+          type: string
+          enum: [month, year]
+          nullable: true
+    CheckoutRequest:
+      type: object
+      required: [customer_id]
+      properties:
+        customer_id: { type: string, example: cus_123 }
+        product_id: { type: string, description: Gửi cái này hoặc amount }
+        amount:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 99999999
+          description: Số tiền VND (đơn vị đồng)
+        description: { type: string, maxLength: 200 }
+    CheckoutResponse:
+      type: object
+      required: [order_id, url]
+      properties:
+        order_id: { type: string, format: uuid }
+        url: { type: string, description: Link trang thanh toán Stripe }
+    Order:
+      type: object
+      required: [id, amount, currency, description, status, mode, stripe_session_id, customer_id, product_id, payment_intent_id, subscription_id, amount_paid, refunded_amount, created_at, paid_at]
+      properties:
+        id: { type: string, format: uuid }
+        amount: { type: integer, format: int64, description: Giá gốc }
+        currency: { type: string, example: vnd }
+        description: { type: string }
+        status: { type: string, enum: [pending, paid, expired, refunded] }
+        mode: { type: string, enum: [payment, subscription] }
+        stripe_session_id: { type: string, nullable: true }
+        customer_id: { type: string, nullable: true }
+        product_id: { type: string, nullable: true }
+        payment_intent_id: { type: string, nullable: true }
+        subscription_id: { type: string, nullable: true }
+        amount_paid: { type: integer, format: int64, nullable: true, description: Số tiền thực trả sau mã giảm giá }
+        refunded_amount: { type: integer, format: int64 }
+        created_at: { type: string, format: date-time }
+        paid_at: { type: string, format: date-time, nullable: true }
+    Refund:
+      type: object
+      required: [id, amount, status, created]
+      properties:
+        id: { type: string }
+        amount: { type: integer, format: int64 }
+        status: { type: string }
+        created: { type: string, format: date-time }
+    PaymentDetail:
+      type: object
+      required: [status, card_brand, card_last4, receipt_url, failure_message, amount_refunded, refunds]
+      properties:
+        status: { type: string, description: Trạng thái PaymentIntent }
+        card_brand: { type: string, nullable: true }
+        card_last4: { type: string, nullable: true }
+        receipt_url: { type: string, nullable: true }
+        failure_message: { type: string, nullable: true }
+        amount_refunded: { type: integer, format: int64 }
+        refunds:
+          type: array
+          items: { $ref: '#/components/schemas/Refund' }
+    RefundRequest:
+      type: object
+      properties:
+        amount: { type: integer, format: int64, minimum: 1, description: Bỏ trống thì hoàn phần còn lại }
+    Subscription:
+      type: object
+      required: [id, status, product_name, amount, currency, interval, current_period_end, cancel_at_period_end]
+      properties:
+        id: { type: string, example: sub_123 }
+        status: { type: string, example: active }
+        product_name: { type: string }
+        amount: { type: integer, format: int64 }
+        currency: { type: string }
+        interval: { type: string }
+        current_period_end: { type: string, format: date-time, nullable: true }
+        cancel_at_period_end: { type: boolean }
+    PortalRequest:
+      type: object
+      required: [customer_id]
+      properties:
+        customer_id: { type: string }
+    UrlResponse:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string }
+    Coupon:
+      type: object
+      required: [id, code, percent_off, amount_off, currency, duration, duration_in_months]
+      properties:
+        id: { type: string, description: ID promotion code }
+        code: { type: string, example: GIAM10 }
+        percent_off: { type: number, nullable: true }
+        amount_off: { type: integer, format: int64, nullable: true }
+        currency: { type: string, nullable: true }
+        duration: { type: string, enum: [once, forever, repeating] }
+        duration_in_months: { type: integer, format: int64, nullable: true }
+    CouponCreate:
+      type: object
+      required: [code, duration]
+      properties:
+        code: { type: string, pattern: '^[A-Za-z0-9_-]{3,30}$' }
+        percent_off: { type: number, minimum: 0.01, maximum: 100 }
+        amount_off: { type: integer, format: int64, minimum: 1, maximum: 99999999, description: VND }
+        duration: { type: string, enum: [once, forever, repeating] }
+        duration_in_months: { type: integer, format: int64, minimum: 1, maximum: 36 }
+    Money:
+      type: object
+      required: [amount, currency]
+      properties:
+        amount: { type: integer, format: int64 }
+        currency: { type: string }
+    BalanceTransaction:
+      type: object
+      required: [id, type, amount, fee, net, currency, created, description]
+      properties:
+        id: { type: string }
+        type: { type: string }
+        amount: { type: integer, format: int64 }
+        fee: { type: integer, format: int64 }
+        net: { type: integer, format: int64 }
+        currency: { type: string }
+        created: { type: string, format: date-time }
+        description: { type: string }
+    Balance:
+      type: object
+      required: [available, pending, transactions]
+      properties:
+        available:
+          type: array
+          items: { $ref: '#/components/schemas/Money' }
+        pending:
+          type: array
+          items: { $ref: '#/components/schemas/Money' }
+        transactions:
+          type: array
+          items: { $ref: '#/components/schemas/BalanceTransaction' }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
